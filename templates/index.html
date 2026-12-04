@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UniPulse — Academic & Placement Analytics</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans">
+
+    <nav class="bg-indigo-600 text-white px-6 py-4 shadow">
+        <div class="max-w-6xl mx-auto flex justify-between items-center">
+            <h1 class="text-xl font-bold tracking-wide">UniPulse Analytics</h1>
+            <span class="text-sm bg-indigo-500 px-3 py-1 rounded-full">MCA Minor Project</span>
+        </div>
+    </nav>
+
+    <div class="max-w-6xl mx-auto p-6 space-y-6">
+
+        <!-- Upload Card (Direct Native Form) -->
+        <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200 flex flex-col md:flex-row justify-between items-center gap-4">
+            <div>
+                <h2 class="text-lg font-semibold text-slate-800">Upload Student Data (CSV or Excel)</h2>
+                <p class="text-sm text-slate-500">Upload .csv or .xlsx file to analyze attendance shortage & placement readiness.</p>
+            </div>
+            <form action="/upload-file/" method="post" enctype="multipart/form-data" class="flex items-center gap-3">
+                <input type="file" name="file" accept=".csv,.xlsx" required class="text-sm text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100">
+                <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-lg text-sm font-medium transition">Upload & Analyze</button>
+            </form>
+        </div>
+
+        {% if msg %}
+        <div class="p-3 rounded-lg text-sm font-medium bg-emerald-100 text-emerald-700">{{ msg }}</div>
+        {% endif %}
+
+        {% if err %}
+        <div class="p-3 rounded-lg text-sm font-medium bg-rose-100 text-rose-700">Error: {{ err }}</div>
+        {% endif %}
+
+        <!-- Summary Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                <p class="text-xs text-slate-500 uppercase">Total Students</p>
+                <p id="totalStudents" class="text-2xl font-bold mt-1">0</p>
+            </div>
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                <p class="text-xs text-slate-500 uppercase">Placement Ready</p>
+                <p id="readyCount" class="text-2xl font-bold text-emerald-600 mt-1">0</p>
+            </div>
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                <p class="text-xs text-slate-500 uppercase">Attendance Shortage (&lt;75%)</p>
+                <p id="shortageCount" class="text-2xl font-bold text-rose-600 mt-1">0</p>
+            </div>
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                <p class="text-xs text-slate-500 uppercase">Avg Readiness Score</p>
+                <p id="avgScore" class="text-2xl font-bold text-indigo-600 mt-1">0</p>
+            </div>
+        </div>
+
+        <!-- Chart Section -->
+        <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+            <h3 class="text-md font-semibold mb-4">Placement Readiness Score vs Attendance (%)</h3>
+            <canvas id="analyticsChart" height="90"></canvas>
+        </div>
+
+        <!-- Student Analytics Table -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="p-5 border-b border-slate-200">
+                <h3 class="text-md font-semibold">Student-Wise Risk & Readiness Report</h3>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-sm">
+                    <thead class="bg-slate-100 text-slate-600 uppercase text-xs">
+                        <tr>
+                            <th class="p-4">Roll No</th>
+                            <th class="p-4">Name</th>
+                            <th class="p-4">CGPA</th>
+                            <th class="p-4">Attendance</th>
+                            <th class="p-4">Shortage Action</th>
+                            <th class="p-4">Readiness Score</th>
+                            <th class="p-4">Status</th>
+                            <th class="p-4">Report</th>
+                        </tr>
+                    </thead>
+                    <tbody id="studentTableBody" class="divide-y divide-slate-200"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let chartInstance = null;
+
+        async function loadDashboard() {
+            const res = await fetch('/api/dashboard-data/');
+            const data = await res.json();
+            const students = data.students;
+
+            document.getElementById('totalStudents').innerText = students.length;
+            document.getElementById('readyCount').innerText = students.filter(s => s.risk_status === 'Placement Ready').length;
+            document.getElementById('shortageCount').innerText = students.filter(s => s.attendance_pct < 75).length;
+
+            const avg = students.length ? (students.reduce((a, b) => a + b.readiness_score, 0) / students.length).toFixed(1) : 0;
+            document.getElementById('avgScore').innerText = avg + ' / 100';
+
+            const tbody = document.getElementById('studentTableBody');
+            tbody.innerHTML = '';
+
+            students.forEach(s => {
+                const badgeColor = s.risk_status === 'Placement Ready' ? 'bg-emerald-100 text-emerald-700' :
+                                   s.risk_status === 'Moderate Risk' ? 'bg-amber-100 text-amber-700' : 'bg-rose-100 text-rose-700';
+                const actionText = s.classes_needed > 0 ? `Attend next ${s.classes_needed} classes` : 'On Track';
+
+                tbody.innerHTML += `
+                    <tr class="hover:bg-slate-50">
+                        <td class="p-4 font-medium">${s.roll_no}</td>
+                        <td class="p-4">${s.full_name}</td>
+                        <td class="p-4">${s.cgpa}</td>
+                        <td class="p-4 font-semibold ${s.attendance_pct < 75 ? 'text-rose-600' : 'text-slate-700'}">${s.attendance_pct}%</td>
+                        <td class="p-4 text-xs text-slate-600">${actionText}</td>
+                        <td class="p-4 font-bold text-indigo-600">${s.readiness_score}</td>
+                        <td class="p-4"><span class="px-2.5 py-1 rounded-full text-xs font-medium ${badgeColor}">${s.risk_status}</span></td>
+                        <td class="p-4"><a href="/api/report/${s.roll_no}" class="inline-block bg-slate-800 hover:bg-slate-900 text-white text-xs px-3 py-1.5 rounded-lg transition">Download PDF</a></td>
+                    </tr>
+                `;
+            });
+
+            const ctx = document.getElementById('analyticsChart').getContext('2d');
+            if (chartInstance) chartInstance.destroy();
+            chartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: students.map(s => s.full_name),
+                    datasets: [
+                        { label: 'Readiness Score', data: students.map(s => s.readiness_score), backgroundColor: '#4f46e5' },
+                        { label: 'Attendance %', data: students.map(s => s.attendance_pct), backgroundColor: '#10b981' }
+                    ]
+                },
+                options: { responsive: true, scales: { y: { beginAtZero: true, max: 100 } } }
+            });
+        }
+
+        loadDashboard();
+    </script>
+</body>
+</html>
